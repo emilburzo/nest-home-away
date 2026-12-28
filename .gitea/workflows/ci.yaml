@@ -1,0 +1,6 @@
+# Deploys each push to master, once GitHub's workflow has pushed its image.
+on: { push: { branches: [master] }, workflow_dispatch: {} }
+jobs:
+  app:
+    uses: emilburzo/ci/.gitea/workflows/app.yaml@stable
+    with: { namespace: nest }
