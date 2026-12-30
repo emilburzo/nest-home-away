@@ -4,7 +4,7 @@ Sets the Nest home/away status according to the result of periodically checking 
 
 If at least one host is connected to the local network, the status will be set to `home`.
 
-If no hosts are connected, the status will be set to `away`.
+If no hosts are connected for 3 minutes (`AWAY_DELAY`), the status will be set to `away`.
 
 # Setup
 
@@ -39,4 +39,6 @@ docker run -d \
 - `TZ`: [timezone database name](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones), if not set it will default to UTC; e.g. `Europe/Romania`
 - `WEBHOOK_OK_URL` (optional): URL to call when the home/away status was successfully set; intended for use with ping style monitoring, e.g. https://healthchecks.io/
 - `WEBHOOK_FAIL_URL` (optional): URL to call when the home/away status could not be set
+- `AWAY_DELAY` (optional): seconds without an answer from any host before the status is set to `away`, defaults to `180`; phones
+  that are asleep sometimes miss a check
 - `LOG_LEVEL` (optional): set the [logging level](https://docs.python.org/3/library/logging.html#logging.Logger.setLevel), defaults to `INFO`

@@ -2,10 +2,15 @@
 import json
 import os
 import queue
+import runpy
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest import mock
+
+import requests
 
 calls = queue.Queue()
 
@@ -30,7 +35,7 @@ THERE = "127.0.0.1"  # refuses the connection, as a phone does
 failed = False
 for hosts, mode in ((GONE, "away"), (THERE, "home"), (f"{GONE},{THERE}", "home")):
     app = subprocess.Popen([sys.executable, "main.py"], env={
-        **os.environ, "HOSTS": hosts, "NEST_ACCESS_TOKEN": "token", "NEST_USER": "user", "NEST_STRUCTURE": "structure",
+        **os.environ, "HOSTS": hosts, "AWAY_DELAY": "0", "NEST_ACCESS_TOKEN": "token", "NEST_USER": "user", "NEST_STRUCTURE": "structure",
         "NEST_REST_ENDPOINT": f"http://127.0.0.1:{server.server_port}"})
     try:
         got = calls.get(timeout=30)
@@ -41,4 +46,53 @@ for hosts, mode in ((GONE, "away"), (THERE, "home"), (f"{GONE},{THERE}", "home")
     ok = got == ("/users/user/structures/structure", "Basic token", {"mode": mode})
     failed |= not ok
     print("PASS" if ok else "FAIL", hosts, "->", mode, "" if ok else f"got {got}", flush=True)
+
+
+class Done(Exception):
+    pass
+
+
+def modes_set(silences, until, **env):
+    """The modes main.py sets, with their times, when the phone doesn't answer during the silences. On a simulated clock."""
+    now, modes = 0, []
+
+    def get(url, timeout):
+        nonlocal now
+        if any(start <= now < end for start, end in silences):
+            now += timeout
+            raise requests.exceptions.ConnectTimeout("timed out")
+        raise requests.exceptions.ConnectionError("Connection refused")
+
+    def patch(url, json, headers):
+        modes.append((json["mode"], now))
+        return mock.Mock(status_code=200)
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+        if now > until:
+            raise Done
+
+    env = {"HOSTS": "phone", "NEST_ACCESS_TOKEN": "token", "LOG_LEVEL": "ERROR", **env}
+    with mock.patch.dict(os.environ, env), mock.patch.object(requests, "get", get), \
+            mock.patch.object(requests, "patch", patch), mock.patch.object(time, "sleep", sleep), \
+            mock.patch.object(time, "monotonic", lambda: now):
+        try:
+            runpy.run_path("main.py", run_name="__main__")
+        except Done:
+            pass
+    return modes
+
+
+for name, silences, env, want in (
+        ("one missed check", [(290, 310)], {}, ["home"]),
+        ("two missed checks", [(290, 325)], {}, ["home"]),
+        ("missed checks far apart", [(290, 310), (590, 640), (900, 950)], {}, ["home"]),
+        ("missed check at the start", [(0, 10)], {}, ["home"]),
+        ("left, then back", [(290, 1500)], {}, ["home", "away", "home"]),
+        ("no delay", [(290, 310)], {"AWAY_DELAY": "0"}, ["home", "away", "home"])):
+    got = modes_set(silences, 3000, **env)
+    ok = [mode for mode, _ in got] == want
+    failed |= not ok
+    print("PASS" if ok else "FAIL", name, "->", got, flush=True)
 sys.exit(failed)
