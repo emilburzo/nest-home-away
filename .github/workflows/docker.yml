@@ -14,6 +14,8 @@ jobs:
       - name: Set SHORT_SHA
         run: echo "SHORT_SHA=$(git rev-parse --short HEAD)" >> $GITHUB_ENV
       - uses: actions/checkout@v7
+      - name: Test
+        run: docker build -t test . && docker run --rm --network none test python test.py
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
       - name: Set up Docker Buildx
