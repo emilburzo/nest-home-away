@@ -95,4 +95,24 @@ for name, silences, env, want in (
     ok = [mode for mode, _ in got] == want
     failed |= not ok
     print("PASS" if ok else "FAIL", name, "->", got, flush=True)
+
+asked = []
+
+
+def answer(url, timeout):
+    asked.append(url)
+    raise requests.exceptions.ConnectionError("Connection refused")
+
+
+with mock.patch.dict(os.environ, {"HOSTS": "a,b", "NEST_ACCESS_TOKEN": "token"}), \
+        mock.patch.object(requests, "get", answer), \
+        mock.patch.object(requests, "patch", return_value=mock.Mock(status_code=200)), \
+        mock.patch.object(time, "sleep", side_effect=[None] * 999 + [Done]):
+    try:
+        runpy.run_path("main.py", run_name="__main__")
+    except Done:
+        pass
+ok = len(asked) == 1000 and 400 < asked.count("http://a") < 600
+failed |= not ok
+print("PASS" if ok else "FAIL", "random order: a answered", asked.count("http://a"), "of", len(asked), "checks", flush=True)
 sys.exit(failed)
