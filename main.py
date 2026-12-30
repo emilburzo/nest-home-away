@@ -1,5 +1,6 @@
 import logging
 import os
+import random
 import time
 
 import requests
@@ -130,7 +131,7 @@ if __name__ == '__main__':
 
     while True:
         NEW_STATUS = None
-        for host in HOSTS:
+        for host in random.sample(HOSTS, len(HOSTS)):  # so it isn't always the same phone that gets woken
             try:
                 requests.get(f"http://{host}", timeout=5)
             except requests.exceptions.ConnectionError as e:
