@@ -49,6 +49,10 @@ def get_hosts():
     return os.environ.get("HOSTS").split(get_hosts_separator())
 
 
+def get_away_delay():
+    return int(os.environ.get("AWAY_DELAY", "180"))
+
+
 def get_webhook_ok_url():
     return os.environ.get("WEBHOOK_OK_URL")
 
@@ -122,6 +126,8 @@ if __name__ == '__main__':
     HOSTS = get_hosts()
     log.info(f"found hosts: {HOSTS}")
 
+    unanswered_since = None
+
     while True:
         NEW_STATUS = None
         for host in HOSTS:
@@ -135,7 +141,18 @@ if __name__ == '__main__':
                 else:
                     NEW_STATUS = STATUS_AWAY
 
-        if CURRENT_STATUS != NEW_STATUS:
+        # a sleeping phone can miss a check: away only counts once nobody has answered for a while
+        confirming_away = False
+        if NEW_STATUS != STATUS_AWAY:
+            unanswered_since = None
+        elif CURRENT_STATUS != STATUS_AWAY:
+            if unanswered_since is None:
+                unanswered_since = time.monotonic()
+            confirming_away = time.monotonic() - unanswered_since < get_away_delay()
+            if confirming_away:
+                log.info("no answer, checking again before setting away")
+
+        if CURRENT_STATUS != NEW_STATUS and not confirming_away:
             if get_nest_access_token():
                 log.debug("using nest account access method")
                 auth = get_nest_access_token()
@@ -156,9 +173,9 @@ if __name__ == '__main__':
             else:
                 on_failure()
 
-        if CURRENT_STATUS == STATUS_HOME:
+        if CURRENT_STATUS == STATUS_HOME and not confirming_away:
             sleep_delay = 300  # check less often when home
         else:
-            sleep_delay = 15  # check more often when not home
+            sleep_delay = 15  # check more often when not home, or not sure
 
         time.sleep(sleep_delay)
